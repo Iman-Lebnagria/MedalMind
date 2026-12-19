@@ -1,5 +1,15 @@
+# Environments and caches
 .venv/
-wandb/
-.env
 __pycache__/
 .ipynb_checkpoints/
+.DS_Store
+
+# Secrets (never commit these)
+.env
+kaggle.json
+
+# W&B local files
+wandb/
+
+# Raw Kaggle data (processed data in data/processed/ IS committed)
+data/raw/
