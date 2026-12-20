@@ -8,7 +8,7 @@ Look: "Paris at night" - the photo behind everything, dark water-glass panels, g
 import base64
 import io
 from pathlib import Path
-
+import os
 import gradio as gr
 from PIL import Image
 
@@ -215,4 +215,7 @@ with gr.Blocks(title="MedalMind - Paris 2024") as demo:
             f.change(update_fn, filters, outputs)
 
 if __name__ == "__main__":
-    demo.launch()
+   demo.launch(
+    server_name="0.0.0.0",                          # accept visitors from outside
+    server_port=int(os.environ.get("PORT", 7860)),  # use Render's door number
+)
