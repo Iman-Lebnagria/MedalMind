@@ -15,12 +15,25 @@ import xgboost as xgb
 
 from src.config import ROOT, SEED
 from src.ml.evaluate import baseline_scores, best_threshold, evaluate
-from src.ml.features import FEATURES, PLAIN_NAMES, FeatureBuilder
+from src.ml.features import PREDICTION_FEATURES, create_prediction_preprocessor
 from src.ml.split import TARGET, load_modelling_table, split_data
 from src.monitoring.wandb_logger import start_run
 
 MODEL_PATH = ROOT / "models" / "model.joblib"
 CLASS_NAMES = ["no medal", "medal"]
+PLAIN_NAMES = {"age": "Age", "height": "Height", "weight": "Weight",
+               "gender": "Gender", "discipline": "Sport", "country_code": "Country"}
+
+
+def importance_by_input(preprocessor, model) -> dict:
+    """One importance per input the user types. The one-hot columns of a sport or a country are added together."""
+    totals = {f: 0.0 for f in PREDICTION_FEATURES}
+    for name, value in zip(preprocessor.get_feature_names_out(), model.feature_importances_):
+        for f in PREDICTION_FEATURES:
+            if name == f"numerical__{f}" or name.startswith(f"categorical__{f}_"):
+                totals[f] += float(value)
+                break
+    return totals
 
 
 def main() -> None:
@@ -34,9 +47,9 @@ def main() -> None:
     train, val, test = split_data(load_modelling_table())
     y_train, y_val, y_test = (part[TARGET].astype(int) for part in (train, val, test))
 
-    # 2. Features: typical values and category codes are learned on the TRAIN part only
-    fb = FeatureBuilder().fit(train)
-    X_train, X_val, X_test = (fb.transform(part) for part in (train, val, test))
+    # 2. Israe's preprocessing recipe (fill gaps, scale numbers, one-hot the categories), fitted on TRAIN only
+    preprocessor = create_prediction_preprocessor().fit(train[PREDICTION_FEATURES])
+    X_train, X_val, X_test = (preprocessor.transform(part[PREDICTION_FEATURES]) for part in (train, val, test))
 
     # 3. Model. Few medallists, so mistakes on them are made more expensive (scale_pos_weight)
     n_neg, n_pos = int((y_train == 0).sum()), int((y_train == 1).sum())
@@ -47,8 +60,8 @@ def main() -> None:
     )
     run = start_run(
         name=f"fatima-xgboost-{args.purpose}",
-        config={**params, "features": FEATURES, "n_train": len(train), "n_val": len(val), "n_test": len(test),
-                "train_medal_rate": n_pos / (n_pos + n_neg)},
+        config={**params, "features": PREDICTION_FEATURES, "n_train": len(train), "n_val": len(val),
+                "n_test": len(test), "train_medal_rate": n_pos / (n_pos + n_neg)},
     )
     model = xgb.XGBClassifier(**params)
     model.fit(X_train, y_train, eval_set=[(X_train, y_train), (X_val, y_val)], verbose=False)
@@ -69,8 +82,9 @@ def main() -> None:
         y_true=y_val.tolist(), preds=(val_proba >= threshold).astype(int).tolist(), class_names=CLASS_NAMES)})
 
     # 6. Which inputs does the model use most?
+    importance = importance_by_input(preprocessor, model)
     table = wandb.Table(columns=["feature", "importance"],
-                        data=[[PLAIN_NAMES[f], float(v)] for f, v in zip(FEATURES, model.feature_importances_)])
+                        data=[[PLAIN_NAMES.get(f, f), v] for f, v in importance.items()])
     run.log({"feature_importance": wandb.plot.bar(table, "feature", "importance", title="Feature importance")})
 
     # 7. Test set: only for the final model, with the threshold already frozen
@@ -82,9 +96,10 @@ def main() -> None:
         run.log({"test_confusion_matrix": wandb.plot.confusion_matrix(
             y_true=y_test.tolist(), preds=(test_proba >= threshold).astype(int).tolist(), class_names=CLASS_NAMES)})
 
-    # 8. Save everything the app needs in ONE file: the model, the feature builder and the threshold
+    # 8. Save everything the app needs in ONE file: the model, the fitted preprocessor and the threshold
     MODEL_PATH.parent.mkdir(exist_ok=True)
-    joblib.dump({"model": model, "features": fb, "threshold": threshold, "feature_names": FEATURES,
+    joblib.dump({"model": model, "preprocessor": preprocessor, "threshold": threshold,
+                 "feature_names": PREDICTION_FEATURES, "importance": importance,
                  "metrics": {"val": val_scores, "test": test_scores}}, MODEL_PATH)
     if args.log_model:
         artifact = wandb.Artifact("medalmind-xgboost", type="model", metadata={"val": val_scores})
@@ -92,12 +107,15 @@ def main() -> None:
         run.log_artifact(artifact)
     run.finish()
 
+    keys = ("pr_auc", "roc_auc", "f1", "precision", "recall")
     print(f"medal rate in train: {n_pos / (n_pos + n_neg):.1%} | threshold (chosen on validation): {threshold:.3f}")
-    print("validation:", {k: round(v, 3) for k, v in val_scores.items() if k in ("pr_auc", "roc_auc", "f1", "precision", "recall")})
-    print("always-no-medal baseline: accuracy", round(baseline_scores(y_val)["accuracy_always_no_medal"], 3),
-          "| random PR-AUC", round(baseline_scores(y_val)["pr_auc_random"], 3))
+    print("validation:", {k: round(v, 3) for k, v in val_scores.items() if k in keys})
+    base = baseline_scores(y_val)
+    print("always-no-medal baseline: accuracy", round(base["accuracy_always_no_medal"], 3),
+          "| random PR-AUC", round(base["pr_auc_random"], 3))
+    print("importance per input:", {PLAIN_NAMES.get(f, f): round(v, 3) for f, v in importance.items()})
     if test_scores:
-        print("TEST:", {k: round(v, 3) for k, v in test_scores.items() if k in ("pr_auc", "roc_auc", "f1", "precision", "recall")})
+        print("TEST:", {k: round(v, 3) for k, v in test_scores.items() if k in keys})
     print("saved:", MODEL_PATH)
 
 

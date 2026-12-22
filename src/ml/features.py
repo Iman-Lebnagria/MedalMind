@@ -1,54 +1,213 @@
-# src/ml/features.py
-"""Features for the medal model: turns the modelling table into six numeric columns.
 
-Everything that is LEARNED (typical heights, category codes) is learned on the TRAIN part only, then applied
-unchanged to validation, test and to whatever a user types into the AI tab.
-
-    fb = FeatureBuilder().fit(train)
-    X_train, X_val = fb.transform(train), fb.transform(val)
-"""
-import numpy as np
 import pandas as pd
-from sklearn.preprocessing import OrdinalEncoder
 
-NUMERIC = ["age", "height", "weight"]
-CATEGORICAL = ["gender", "discipline", "country_code"]
-FEATURES = NUMERIC + CATEGORICAL          # exactly the six things a user can type in the AI tab
-
-# These columns come from the medal result itself. Using one as a feature would hand the model the answer.
-LEAKY = {"won_medal", "n_medals", "gold", "silver", "bronze", "best_medal", "label_unclear"}
-assert not LEAKY & set(FEATURES), "a medal-derived column slipped into the features"
-
-# Plain-language names, for charts and for the sentence under the prediction
-PLAIN_NAMES = {"age": "Age", "height": "Height", "weight": "Weight",
-               "gender": "Gender", "discipline": "Sport", "country_code": "Country"}
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
 
 
-class FeatureBuilder:
-    """fit() learns from the training athletes; transform() turns any athletes into model-ready numbers."""
+# ==========================================
+# 1. FEATURES DEFINITION
+# ==========================================
 
-    def fit(self, train: pd.DataFrame) -> "FeatureBuilder":
-        # typical age / height / weight: overall, and per sport (a gymnast and a basketball player differ a lot)
-        self.overall_median_ = train[NUMERIC].median()
-        self.sport_median_ = train.groupby("discipline")[NUMERIC].median()
-        # sport, country and gender become numbers; a value never seen in training becomes "missing" (NaN)
-        self.encoder_ = OrdinalEncoder(handle_unknown="use_encoded_value", unknown_value=np.nan)
-        self.encoder_.fit(self._categories(train))
-        return self
+# Features used for medal prediction
+PREDICTION_FEATURES = [
+    "age",
+    "height",
+    "gender",
+    "discipline",
+    "country_code"
+]
 
-    @staticmethod
-    def _categories(df: pd.DataFrame) -> pd.DataFrame:
-        return df[CATEGORICAL].astype(object).fillna("Unknown").astype(str)
+# Features used for athlete clustering
+CLUSTERING_FEATURES = [
+    "age",
+    "height",
+    "gender",
+    "discipline"
+]
 
-    def transform(self, df: pd.DataFrame) -> pd.DataFrame:
-        X = df[FEATURES].copy()
-        for col in NUMERIC:
-            typical_for_sport = X["discipline"].map(self.sport_median_[col])
-            X[col] = X[col].astype(float).fillna(typical_for_sport).fillna(self.overall_median_[col])
-        X[CATEGORICAL] = self.encoder_.transform(self._categories(X))
-        return X[FEATURES].astype(float)
+# Target variable for medal prediction
+TARGET = "won_medal"
 
 
-def inputs_to_frame(inputs: dict) -> pd.DataFrame:
-    """One row from what a user typed (keys = FEATURES). A missing key is filled like missing data in training."""
-    return pd.DataFrame([{col: inputs.get(col) for col in FEATURES}])
+# ==========================================
+# 2. FEATURE DESCRIPTIONS
+# ==========================================
+
+FEATURE_DESCRIPTIONS = {
+    "age": "Age of the athlete in years.",
+    "height": "Height of the athlete in centimeters.",
+    "gender": "Gender of the athlete.",
+    "discipline": "Sport discipline in which the athlete competes.",
+    "country_code": "Country code representing the athlete's country.",
+    "won_medal": "Target variable indicating whether the athlete won a medal."
+}
+
+
+def get_feature_descriptions():
+    """
+    Return descriptions of the features used for modelling.
+    """
+    return FEATURE_DESCRIPTIONS.copy()
+
+
+# ==========================================
+# 3. NUMERICAL AND CATEGORICAL FEATURES
+# ==========================================
+
+NUMERICAL_FEATURES = [
+    "age",
+    "height"
+]
+
+CATEGORICAL_FEATURES = [
+    "gender",
+    "discipline",
+    "country_code"
+]
+
+
+# ==========================================
+# 4. DATA VALIDATION
+# ==========================================
+
+def validate_features(athletes: pd.DataFrame, required_features: list):
+    """
+    Check whether all required columns exist in the dataset.
+    """
+
+    missing_columns = [
+        col for col in required_features
+        if col not in athletes.columns
+    ]
+
+    if missing_columns:
+        raise ValueError(
+            f"Missing required columns: {missing_columns}"
+        )
+
+
+# ==========================================
+# 5. MEDAL PREDICTION DATA PREPARATION
+# ==========================================
+
+def prepare_prediction_data(athletes: pd.DataFrame):
+    """
+    Prepare athlete data for medal prediction.
+    Returns X (features) and y (target).
+    """
+
+    validate_features(
+        athletes,
+        PREDICTION_FEATURES + [
+            TARGET,
+            "is_competitor",
+            "label_unclear"
+        ]
+    )
+
+    data = athletes[
+        (athletes["is_competitor"] == True) &
+        (athletes["label_unclear"] == False)
+    ].copy()
+
+    X = data[PREDICTION_FEATURES].copy()
+    y = data[TARGET].copy()
+
+    return X, y
+
+
+# ==========================================
+# 6. ATHLETE CLUSTERING DATA PREPARATION
+# ==========================================
+
+def prepare_clustering_data(athletes: pd.DataFrame):
+    """
+    Prepare athlete data for clustering.
+    Returns X without medal information.
+    """
+
+    validate_features(
+        athletes,
+        CLUSTERING_FEATURES + ["is_competitor"]
+    )
+
+    data = athletes[
+        athletes["is_competitor"] == True
+    ].copy()
+
+    X = data[CLUSTERING_FEATURES].copy()
+
+    return X
+
+
+# ==========================================
+# 7. PREPROCESSING PIPELINE
+# ==========================================
+
+def create_preprocessor(features):
+    """
+    Create a preprocessing pipeline:
+    - Fill missing numerical values with the median.
+    - Scale numerical features.
+    - Fill missing categorical values with the most frequent value.
+    - Encode categorical features using One-Hot Encoding.
+    """
+
+    numerical_features = [
+        col for col in features
+        if col in NUMERICAL_FEATURES
+    ]
+
+    categorical_features = [
+        col for col in features
+        if col in CATEGORICAL_FEATURES
+    ]
+
+    transformers = []
+
+    if numerical_features:
+        numerical_pipeline = Pipeline(steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler())
+        ])
+
+        transformers.append(
+            ("numerical", numerical_pipeline, numerical_features)
+        )
+
+    if categorical_features:
+        categorical_pipeline = Pipeline(steps=[
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            ("encoder", OneHotEncoder(handle_unknown="ignore"))
+        ])
+
+        transformers.append(
+            ("categorical", categorical_pipeline, categorical_features)
+        )
+
+    preprocessor = ColumnTransformer(
+        transformers=transformers
+    )
+
+    return preprocessor
+
+
+# ==========================================
+# 8. SPECIFIC PREPROCESSORS
+# ==========================================
+
+def create_prediction_preprocessor():
+    """
+    Create the preprocessing pipeline for medal prediction.
+    """
+    return create_preprocessor(PREDICTION_FEATURES)
+
+
+def create_clustering_preprocessor():
+    """
+    Create the preprocessing pipeline for athlete clustering.
+    """
+    return create_preprocessor(CLUSTERING_FEATURES)
