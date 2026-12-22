@@ -64,9 +64,28 @@ def build_athletes() -> pd.DataFrame:
     a["best_medal"] = a["best_rank"].map(RANK_TO_NAME)         # Gold / Silver / Bronze / NaN
     a["continent"] = a["country_code"].apply(noc_to_continent)
 
-    keep = ["code", "name", "gender", "country_code", "country", "continent", "height", "weight", "age",
+    # Gold / silver / bronze count per athlete (the medal tiles of the profile card).
+    # Medal-derived like n_medals and won_medal: never use these as model features.
+    medal_counts = (m.assign(medal=m["medal_type"].map(MEDAL_SHORT))
+                    .groupby(["code_athlete", "medal"]).size().unstack(fill_value=0)
+                    .reindex(columns=list(MEDAL_SHORT.values()), fill_value=0))
+    medal_counts.columns = ["gold", "silver", "bronze"]
+    a = a.merge(medal_counts, left_on="code", right_index=True, how="left")
+    a[["gold", "silver", "bronze"]] = a[["gold", "silver", "bronze"]].fillna(0).astype(int)
+
+    # The coach text comes with HTML (<br>); keep plain text so the profile card shows it cleanly.
+    a["coach"] = (a["coach"].fillna("")
+                  .str.replace(r"<br\s*/?>", " · ", regex=True)
+                  .str.replace(r"<[^>]+>", "", regex=True)
+                  .str.replace(r"\s+", " ", regex=True)
+                  .str.strip(" ·").replace("", pd.NA))
+
+    # A unique text for the athlete search box (a few names appear twice). Use `code` as the value.
+    a["label"] = a["name"] + " (" + a["country_code"] + ", " + a["discipline"].fillna("n/a") + ")"
+
+    keep = ["code", "name", "label", "gender", "country_code", "country", "continent", "height", "weight", "age",
             "discipline", "n_disciplines", "coach", "function", "is_competitor",
-            "n_medals", "best_medal", "won_medal", "label_unclear"]
+            "n_medals", "gold", "silver", "bronze", "best_medal", "won_medal", "label_unclear"]
     return a[keep]
 
 
@@ -96,6 +115,8 @@ def main():
     print("height known:", f"{comp['height'].notna().mean():.1%}", "| weight known:", f"{comp['weight'].notna().mean():.1%}",
           "| age known:", f"{comp['age'].notna().mean():.1%}")
     print("medals:", len(medals), medals["medal"].value_counts().to_dict())
+    print("medal tiles add up to n_medals:", bool((athletes[["gold", "silver", "bronze"]].sum(axis=1) == athletes["n_medals"]).all()),
+          "| search labels unique:", athletes["label"].is_unique)
     print("sport names in medals but not in athletes:", sorted(set(medals["discipline"]) - set(athletes["discipline"].dropna())))
     print("unmapped continent codes:", sorted(athletes.loc[athletes["continent"] == "Other", "country_code"].unique()))
 
