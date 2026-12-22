@@ -7,6 +7,10 @@ from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 
 
+# ==========================================
+# 1. FEATURES DEFINITION
+# ==========================================
+
 # Features used for medal prediction
 PREDICTION_FEATURES = [
     "age",
@@ -16,7 +20,6 @@ PREDICTION_FEATURES = [
     "country_code"
 ]
 
-
 # Features used for athlete clustering
 CLUSTERING_FEATURES = [
     "age",
@@ -25,12 +28,35 @@ CLUSTERING_FEATURES = [
     "discipline"
 ]
 
-
 # Target variable for medal prediction
 TARGET = "won_medal"
 
 
-# Numerical and categorical features
+# ==========================================
+# 2. FEATURE DESCRIPTIONS
+# ==========================================
+
+FEATURE_DESCRIPTIONS = {
+    "age": "Age of the athlete in years.",
+    "height": "Height of the athlete in centimeters.",
+    "gender": "Gender of the athlete.",
+    "discipline": "Sport discipline in which the athlete competes.",
+    "country_code": "Country code representing the athlete's country.",
+    "won_medal": "Target variable indicating whether the athlete won a medal."
+}
+
+
+def get_feature_descriptions():
+    """
+    Return descriptions of the features used for modelling.
+    """
+    return FEATURE_DESCRIPTIONS.copy()
+
+
+# ==========================================
+# 3. NUMERICAL AND CATEGORICAL FEATURES
+# ==========================================
+
 NUMERICAL_FEATURES = [
     "age",
     "height"
@@ -42,6 +68,10 @@ CATEGORICAL_FEATURES = [
     "country_code"
 ]
 
+
+# ==========================================
+# 4. DATA VALIDATION
+# ==========================================
 
 def validate_features(athletes: pd.DataFrame, required_features: list):
     """
@@ -58,6 +88,10 @@ def validate_features(athletes: pd.DataFrame, required_features: list):
             f"Missing required columns: {missing_columns}"
         )
 
+
+# ==========================================
+# 5. MEDAL PREDICTION DATA PREPARATION
+# ==========================================
 
 def prepare_prediction_data(athletes: pd.DataFrame):
     """
@@ -85,6 +119,10 @@ def prepare_prediction_data(athletes: pd.DataFrame):
     return X, y
 
 
+# ==========================================
+# 6. ATHLETE CLUSTERING DATA PREPARATION
+# ==========================================
+
 def prepare_clustering_data(athletes: pd.DataFrame):
     """
     Prepare athlete data for clustering.
@@ -105,6 +143,10 @@ def prepare_clustering_data(athletes: pd.DataFrame):
     return X
 
 
+# ==========================================
+# 7. PREPROCESSING PIPELINE
+# ==========================================
+
 def create_preprocessor(features):
     """
     Create a preprocessing pipeline:
@@ -124,31 +166,43 @@ def create_preprocessor(features):
         if col in CATEGORICAL_FEATURES
     ]
 
-    numerical_pipeline = Pipeline(steps=[
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler())
-    ])
+    transformers = []
 
-    categorical_pipeline = Pipeline(steps=[
-        ("imputer", SimpleImputer(strategy="most_frequent")),
-        ("encoder", OneHotEncoder(handle_unknown="ignore"))
-    ])
+    if numerical_features:
+        numerical_pipeline = Pipeline(steps=[
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler())
+        ])
+
+        transformers.append(
+            ("numerical", numerical_pipeline, numerical_features)
+        )
+
+    if categorical_features:
+        categorical_pipeline = Pipeline(steps=[
+            ("imputer", SimpleImputer(strategy="most_frequent")),
+            ("encoder", OneHotEncoder(handle_unknown="ignore"))
+        ])
+
+        transformers.append(
+            ("categorical", categorical_pipeline, categorical_features)
+        )
 
     preprocessor = ColumnTransformer(
-        transformers=[
-            ("numerical", numerical_pipeline, numerical_features),
-            ("categorical", categorical_pipeline, categorical_features)
-        ]
+        transformers=transformers
     )
 
     return preprocessor
 
 
+# ==========================================
+# 8. SPECIFIC PREPROCESSORS
+# ==========================================
+
 def create_prediction_preprocessor():
     """
     Create the preprocessing pipeline for medal prediction.
     """
-
     return create_preprocessor(PREDICTION_FEATURES)
 
 
@@ -156,5 +210,4 @@ def create_clustering_preprocessor():
     """
     Create the preprocessing pipeline for athlete clustering.
     """
-
     return create_preprocessor(CLUSTERING_FEATURES)
