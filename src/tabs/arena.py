@@ -1,4 +1,3 @@
-
 """Tab 4 - Arena & Schedule: Gantt timeline and Paris 2024 venue map."""
 
 import ast
@@ -258,7 +257,7 @@ def _venue_map(height=430):
         "lon": float(df["longitude"].mean())
     }
 
-    fig = px.scatter_mapbox(
+    fig = px.scatter_map(
         df,
         lat="latitude",
         lon="longitude",
@@ -279,8 +278,8 @@ def _venue_map(height=430):
 
     # Free OpenStreetMap tiles: no API token required.
     fig.update_layout(
-        mapbox_style="open-street-map",
-        mapbox=dict(
+        map_style="open-street-map",
+        map=dict(
             center=center,
             zoom=4.5
         ),
