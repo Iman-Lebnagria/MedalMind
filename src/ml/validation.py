@@ -23,6 +23,7 @@ class Limits:
     genders: list
     sports: list
     countries: list
+    sports_with_height: list    # sports where the training data has at least one real height
 
 
 @dataclass
@@ -40,7 +41,8 @@ def build_limits(df) -> Limits:
         height=(float(df["height"].min()), float(df["height"].max())),
         genders=sorted(df["gender"].dropna().unique()),
         sports=sorted(df["discipline"].dropna().unique()),
-        countries=sorted(df["country_code"].dropna().unique()))
+        countries=sorted(df["country_code"].dropna().unique()),
+        sports_with_height=sorted(df.loc[df["height"].notna(), "discipline"].dropna().unique()))
 
 
 def _to_number(value):
@@ -89,6 +91,10 @@ def validate_inputs(age, gender, sport, country, height, limits: Limits) -> Resu
         errors.append("Please choose a sport from the list.")
     if country not in limits.countries:
         errors.append("Please choose a country from the list.")
+
+    if sport in limits.sports and sport not in limits.sports_with_height and height is not None:
+        warnings = [w for w in warnings if not w.startswith("The model only saw heights")]
+        height = None
 
     if errors:
         return Result(ok=False, errors=errors, warnings=warnings)
