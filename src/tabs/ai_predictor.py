@@ -1,24 +1,20 @@
-"""Tab 5 - AI Predictor: athlete form, verdict card with threshold gauge, explanation, feedback.
-DESIGN ONLY (no model yet).
+"""Tab 5 - AI Predictor: athlete form and XGBoost prediction."""
 
-Same contract as the other tabs: build_tab(athletes, medals) -> (update_fn, outputs).
-This version returns no outputs, so app.py skips the wiring. When you add logic:
-  - give the form components names, wire `predict_btn.click(fn, [age, gender, ...], [result, shap_plot, sentence])`,
-  - call result_card_html(verdict, probability, threshold) with the real values,
-  - wire the two feedback buttons to the logging function.
-"""
 from html import escape
 
 import gradio as gr
 import pandas as pd
 import plotly.graph_objects as go
 
+from src.ml.predict import predict_medal
+
+
 NAVY, INK = "#0A0A0C", "#F3EEDF"
 
 CSS = """<style>
 .mm-res{border-radius:16px;padding:20px;
  background:linear-gradient(160deg,rgba(40,90,120,.28),rgba(20,50,80,.20) 50%,rgba(15,35,60,.30));
- backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);
+ backdrop-filter:blur(18px) saturate(1.35);
  border:1px solid rgba(140,200,230,.30);
  box-shadow:0 8px 28px rgba(0,0,0,.22),inset 0 1px 0 rgba(180,220,255,.18)}
 .mm-res,.mm-res *{color:#F3EEDF !important}
@@ -32,62 +28,245 @@ CSS = """<style>
 </style>"""
 
 
-def result_card_html(verdict: str = "Medal not likely", probability: float = 0.31,
-                     threshold: float = 0.35, example: bool = True) -> str:
-    """Prediction card: verdict, probability gauge with the decision threshold marked."""
-    badge = "Example output" if example else "Prediction"
+def result_card_html(
+    verdict="Ready to predict",
+    probability=None,
+    threshold=None,
+    error=None
+):
+    """Display the real prediction and its decision threshold."""
+
+    if error:
+        return (
+            f'{CSS}<div class="mm-res">'
+            f'<div class="kick muted">Input error</div>'
+            f'<div class="verdict">Please check your inputs</div>'
+            f'<p>{escape(str(error))}</p>'
+            f'</div>'
+        )
+
+    if probability is None:
+        return (
+            f'{CSS}<div class="mm-res">'
+            f'<div class="kick muted">AI Predictor</div>'
+            f'<div class="verdict">🏅 Ready to predict</div>'
+            f'<p class="muted">Enter an athlete profile and click Predict.</p>'
+            f'</div>'
+        )
+
+    percentage = probability * 100
+    threshold_percentage = threshold * 100
+
     icon = "🥇" if probability >= threshold else "🎯"
-    return (f'{CSS}<div class="mm-res"><div class="kick muted">{badge}</div>'
-            f'<div class="verdict">{icon} {escape(verdict)}</div>'
-            f'<div class="muted">Confidence (probability of a medal): <b>{probability:.2f}</b></div>'
-            f'<div class="track"><div class="fill" style="width:{probability * 100:.0f}%"></div>'
-            f'<div class="thr" style="left:{threshold * 100:.0f}%"></div></div>'
-            f'<div class="scale muted"><span>0</span><span>threshold {threshold:.2f}</span><span>1</span></div></div>')
+
+    return (
+        f'{CSS}<div class="mm-res">'
+        f'<div class="kick muted">Model prediction</div>'
+        f'<div class="verdict">{icon} {escape(verdict)}</div>'
+        f'<div class="muted">Probability of winning a medal: '
+        f'<b>{probability:.1%}</b></div>'
+        f'<div class="track">'
+        f'<div class="fill" style="width:{percentage:.1f}%"></div>'
+        f'<div class="thr" style="left:{threshold_percentage:.1f}%"></div>'
+        f'</div>'
+        f'<div class="scale muted">'
+        f'<span>0%</span>'
+        f'<span>Threshold: {threshold:.1%}</span>'
+        f'<span>100%</span>'
+        f'</div></div>'
+    )
 
 
-def _placeholder_figure(title: str, hint: str, height: int = 300) -> go.Figure:
+def _placeholder_figure(title, hint, height=300):
+    """Create the initial empty chart."""
+
     fig = go.Figure()
-    fig.add_annotation(text=f"✨ {hint}", showarrow=False, font=dict(size=15, color=INK))
+
+    fig.add_annotation(
+        text=f"✨ {hint}",
+        showarrow=False,
+        font=dict(size=15, color=INK)
+    )
+
     fig.update_xaxes(visible=False)
     fig.update_yaxes(visible=False)
-    fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=height,
-                      font=dict(family="Inter, Segoe UI, sans-serif", color=INK),
-                      title=dict(text=title, x=0.02, font=dict(size=18, family="Georgia, serif")),
-                      margin=dict(l=20, r=20, t=55, b=20))
+
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        height=height,
+        font=dict(color=INK),
+        title=dict(
+            text=title,
+            x=0.02,
+            font=dict(size=18, family="Georgia, serif")
+        ),
+        margin=dict(l=20, r=20, t=55, b=20)
+    )
+
     return fig
 
 
-def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
-    """Call inside `with gr.Tab(...)`. Design only: returns no outputs to wire."""
-    sports = sorted(athletes["discipline"].dropna().unique())
-    countries = sorted(athletes["country_code"].dropna().unique())
-    with gr.Row():
-        with gr.Column(scale=1):
-            gr.Markdown("### 🏃 Line up an athlete")
-            with gr.Row():
-                gr.Number(value=24, label="Age (years)")
-                gr.Radio(["Female", "Male"], value="Female", label="Gender")
-            with gr.Row():
-                gr.Number(value=178, label="Height (cm)")
-                gr.Number(value=70, label="Weight (kg)")
-            with gr.Row():
-                gr.Dropdown(sports, label="Sport")
-                gr.Dropdown(countries, label="Country (NOC)")
-            gr.Button("Predict", variant="primary", size="lg")
-        with gr.Column(scale=1):
-            gr.HTML(result_card_html())
-            gr.Plot(_placeholder_figure("Why? Top features for this prediction",
-                                        "SHAP bar chart appears here"), show_label=False)
-            gr.Markdown("*The model leans mostly on the sport and the country. This shows what the model uses, "
-                        "not what causes success.*")
-            with gr.Row():
-                gr.Button("👍 Helpful")
-                gr.Button("👎 Not helpful")
-            with gr.Accordion("About this model", open=False):
-                gr.Markdown("Medal / no-medal classifier trained on age, height, weight, gender, sport and country. "
-                            "Performance is modest, judged by F1, ROC-AUC and PR-AUC. Body stats are not destiny.")
+def _predict_from_form(age, gender, height, discipline, country_code):
+    """Connect the form to the existing trained model."""
 
-    def update(nocs, sports, medal_types):
+    try:
+        prediction, probability, threshold = predict_medal(
+            age=age,
+            height=height,
+            gender=gender,
+            discipline=discipline,
+            country_code=country_code
+        )
+
+        if prediction == 1:
+            verdict = "Medal likely"
+        else:
+            verdict = "Medal not likely"
+
+        result = result_card_html(
+            verdict=verdict,
+            probability=probability,
+            threshold=threshold
+        )
+
+        explanation = (
+            f"**Prediction:** {verdict}\n\n"
+            f"**Probability:** {probability:.2%}\n\n"
+            f"**Decision threshold:** {threshold:.2%}\n\n"
+            "The model compares the estimated probability with "
+            "the threshold selected during validation."
+        )
+
+        return result, explanation
+
+    except Exception as error:
+        return (
+            result_card_html(error=str(error)),
+            "Prediction could not be completed. Please check your inputs."
+        )
+
+
+def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
+    """Build the AI Predictor tab and connect its form."""
+
+    sports = sorted(
+        athletes["discipline"].dropna().astype(str).unique().tolist()
+    )
+
+    countries = sorted(
+        athletes["country_code"].dropna().astype(str).unique().tolist()
+    )
+
+    age_default = (
+        float(athletes["age"].median())
+        if "age" in athletes and athletes["age"].notna().any()
+        else 24
+    )
+
+    height_default = (
+        float(athletes["height"].median())
+        if "height" in athletes and athletes["height"].notna().any()
+        else 178
+    )
+
+    with gr.Row():
+
+        # LEFT: Athlete form
+        with gr.Column(scale=1):
+
+            gr.Markdown("### 🏃 Line up an athlete")
+
+            with gr.Row():
+
+                age = gr.Number(
+                    value=round(age_default, 1),
+                    label="Age (years)"
+                )
+
+                gender = gr.Radio(
+                    ["Female", "Male"],
+                    value="Female",
+                    label="Gender"
+                )
+
+            height = gr.Number(
+                value=round(height_default, 1),
+                label="Height (cm)"
+            )
+
+            with gr.Row():
+
+                discipline = gr.Dropdown(
+                    choices=sports,
+                    value=sports[0] if sports else None,
+                    label="Sport"
+                )
+
+                country_code = gr.Dropdown(
+                    choices=countries,
+                    value=countries[0] if countries else None,
+                    label="Country (NOC)"
+                )
+
+            predict_btn = gr.Button(
+                "Predict",
+                variant="primary",
+                size="lg"
+            )
+
+        # RIGHT: Prediction result
+        with gr.Column(scale=1):
+
+            result = gr.HTML(
+                result_card_html()
+            )
+
+            explanation = gr.Markdown(
+                "The prediction explanation will appear here."
+            )
+
+            with gr.Accordion("About this model", open=False):
+
+                gr.Markdown(
+                    """
+                    This AI model uses five features:
+
+                    - Age
+                    - Height
+                    - Gender
+                    - Sport
+                    - Country code
+
+                    It uses an existing trained XGBoost classifier.
+
+                    The estimated probability is compared with
+                    the decision threshold selected during validation.
+
+                    A prediction is an estimate, not a guarantee
+                    of an athlete's actual performance.
+                    """
+                )
+
+    # Connect the button to the prediction function.
+    predict_btn.click(
+        fn=_predict_from_form,
+        inputs=[
+            age,
+            gender,
+            height,
+            discipline,
+            country_code
+        ],
+        outputs=[
+            result,
+            explanation
+        ]
+    )
+
+    # Keep the same interface contract as the other tabs.
+    def update(nocs, sports_filter, medal_types):
         return []
 
     return update, []
