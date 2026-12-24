@@ -24,18 +24,14 @@ FEATURES = [
 
 
 def load_model():
-    """
-    Load the existing trained model artifact.
-    No model training is performed here.
-    """
+    """Load the existing trained model artifact."""
+
     if not MODEL_PATH.exists():
         raise FileNotFoundError(
             f"Model file not found: {MODEL_PATH}"
         )
 
-    artifact = joblib.load(MODEL_PATH)
-
-    return artifact
+    return joblib.load(MODEL_PATH)
 
 
 def predict_medal(age, height, gender, discipline, country_code):
@@ -43,20 +39,23 @@ def predict_medal(age, height, gender, discipline, country_code):
     Predict whether an athlete is likely to win a medal.
 
     Returns:
-        prediction: predicted class
-        probability: probability of winning a medal
-        threshold: decision threshold
+        prediction, probability, threshold
     """
 
     # 1. Validate inputs
-    if age is None or height is None:
-        raise ValueError("Age and height are required.")
+    if age is None:
+        raise ValueError("Age is required.")
 
-    if not 10 <= float(age) <= 80:
+    age = float(age)
+
+    if not 10 <= age <= 80:
         raise ValueError("Age must be between 10 and 80.")
 
-    if not 100 <= float(height) <= 230:
-        raise ValueError("Height must be between 100 and 230 cm.")
+    if height is not None:
+        height = float(height)
+
+        if not 100 <= height <= 230:
+            raise ValueError("Height must be between 100 and 230 cm.")
 
     if gender not in ["Male", "Female"]:
         raise ValueError("Invalid gender.")
@@ -73,14 +72,14 @@ def predict_medal(age, height, gender, discipline, country_code):
 
     # 3. Prepare input data
     input_data = pd.DataFrame([{
-        "age": float(age),
-        "height": float(height),
+        "age": age,
+        "height": height,
         "gender": gender,
         "discipline": discipline,
         "country_code": country_code
     }], columns=FEATURES)
 
-    # 4. Apply the existing preprocessing pipeline
+    # 4. Apply existing preprocessing
     X = preprocessor.transform(input_data)
 
     # 5. Predict medal probability
@@ -91,7 +90,7 @@ def predict_medal(age, height, gender, discipline, country_code):
 
     probability = float(probabilities[positive_index])
 
-    # 6. Apply the saved decision threshold
+    # 6. Apply saved threshold
     prediction = int(probability >= threshold)
 
     return prediction, probability, threshold
