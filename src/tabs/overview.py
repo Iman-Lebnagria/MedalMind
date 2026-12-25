@@ -86,15 +86,16 @@ def _ranking(medals_f: pd.DataFrame) -> pd.DataFrame:
 
 def podium_html(medals_f: pd.DataFrame) -> str:
     """Top 3 nations on a podium (2nd - 1st - 3rd), blocks in gold / silver / bronze."""
-    wrap = ("padding:16px;border-radius:16px;color:#F3EEDF;"
+    wrap = ("height:420px;box-sizing:border-box;display:flex;flex-direction:column;"   # same height as the donut
+            "padding:16px;border-radius:16px;color:#F3EEDF;"
             "background:linear-gradient(160deg,rgba(40,90,120,.25) 0%,rgba(20,50,80,.18) 50%,rgba(15,35,60,.28) 100%);"
             "backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);"
             "border:1px solid rgba(140,200,230,.28);"
             "box-shadow:0 8px 28px rgba(0,0,0,.22),inset 0 1px 0 rgba(180,220,255,.18);")
     if medals_f.empty:
-        return f'{POD_CSS}<div class="pod" style="{wrap}text-align:center;">🏟️ {NO_DATA}</div>'
+        return f'{POD_CSS}<div class="pod" style="{wrap}justify-content:center;text-align:center;">🏟️ {NO_DATA}</div>'
     top = _ranking(medals_f).head(3)
-    heights = [150, 110, 80]
+    heights = [240, 180, 130]
     cols = []
     for rank, (country, row) in enumerate(top.iterrows()):
         medal = MEDAL_ORDER[rank]
@@ -108,7 +109,7 @@ def podium_html(medals_f: pd.DataFrame) -> str:
     order = [1, 0, 2] if len(cols) == 3 else list(range(len(cols)))   # 2nd - 1st - 3rd
     inner = "".join(cols[i] for i in order)
     return (f'{POD_CSS}<div class="pod" style="{wrap}"><div style="font:700 20px Georgia,serif;margin-bottom:12px;">The podium</div>'
-            f'<div style="display:flex;align-items:flex-end;justify-content:center;gap:8px;">{inner}</div></div>')
+            f'<div style="flex:1;display:flex;align-items:flex-end;justify-content:center;gap:8px;">{inner}</div></div>')
 
 
 def medal_donut(medals_f: pd.DataFrame) -> go.Figure:
