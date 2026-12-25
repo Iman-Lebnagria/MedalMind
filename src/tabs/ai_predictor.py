@@ -346,7 +346,33 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
     feature_importance_chart = gr.Plot(
         value=create_feature_importance_chart()
     )
+       # --------------------------------------------------------
+    # FEATURE EXPLANATION
+    # --------------------------------------------------------
 
+    gr.Markdown("### 💡 Understanding the Features")
+
+    gr.Markdown(
+        """
+        The model considers five features when estimating
+        an athlete's probability of winning a medal:
+
+        - **Country Code:** Identifies the country represented by the athlete.
+        - **Discipline:** Identifies the sport in which the athlete competes.
+        - **Height:** Represents the athlete's height in centimeters.
+        - **Age:** Represents the athlete's age in years.
+        - **Gender:** Indicates whether the athlete is male or female.
+
+        **How to interpret feature importance?**
+
+        Country code and discipline have the highest importance
+        in this trained model, while gender has the lowest.
+
+        Feature importance describes the model's overall use
+        of each variable. It does not establish causation
+        or guarantee an athlete's performance.
+        """
+    )
     # --------------------------------------------------------
     # CONNECT PREDICTION BUTTON
     # --------------------------------------------------------
