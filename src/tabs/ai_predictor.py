@@ -1,8 +1,10 @@
-"""Tab 5 - AI Predictor: athlete form, XGBoost prediction and W&B logging."""
+
+"""Tab 5 - AI Predictor: XGBoost prediction, SHAP explanations and W&B feedback."""
 
 from html import escape
 from pathlib import Path
 import os
+import re
 
 import gradio as gr
 import pandas as pd
@@ -42,12 +44,10 @@ def load_feature_importance():
         columns=["Feature", "Importance"]
     )
 
-    importance_df = importance_df.sort_values(
+    return importance_df.sort_values(
         by="Importance",
         ascending=True
     )
-
-    return importance_df
 
 
 def create_feature_importance_chart():
@@ -87,6 +87,30 @@ def create_feature_importance_chart():
 # 3. INDIVIDUAL SHAP EXPLANATION
 # ============================================================
 
+def clean_feature_label(label):
+    """Remove unwanted numeric suffixes from displayed feature labels."""
+
+    label = str(label)
+
+    superscript_translation = str.maketrans({
+        "⁰": "0",
+        "¹": "1",
+        "²": "2",
+        "³": "3",
+        "⁴": "4",
+        "⁵": "5",
+        "⁶": "6",
+        "⁷": "7",
+        "⁸": "8",
+        "⁹": "9"
+    })
+
+    label = label.translate(superscript_translation)
+    label = re.sub(r"\^?\d+$", "", label)
+
+    return label.strip()
+
+
 def create_shap_chart(explanation_df):
     """Create a horizontal chart for one prediction's grouped SHAP values."""
 
@@ -94,6 +118,10 @@ def create_shap_chart(explanation_df):
         by="SHAP value",
         ascending=True
     ).copy()
+
+    chart_df["Feature"] = chart_df["Feature"].apply(
+        clean_feature_label
+    )
 
     bar_colors = [
         "#E07A7A" if value < 0 else "#62B58A"
@@ -111,7 +139,8 @@ def create_shap_chart(explanation_df):
             ),
             textposition="outside",
             hovertemplate=(
-                "<b>%{y}</b><br>SHAP value: %{x:+.4f}<extra></extra>"
+                "<b>%{y}</b><br>"
+                "SHAP value: %{x:+.4f}<extra></extra>"
             )
         )
     )
@@ -140,13 +169,13 @@ def create_shap_chart(explanation_df):
 
 
 def create_shap_summary(explanation_df):
-    """Create a short, plain-language summary of the strongest SHAP effects."""
+    """Create a simple explanation of the strongest SHAP contribution."""
 
     if explanation_df.empty:
-        return "SHAP could not identify feature contributions for this prediction."
+        return "SHAP could not identify feature contributions."
 
     strongest = explanation_df.iloc[0]
-    feature_name = str(strongest["Feature"])
+    feature_name = clean_feature_label(strongest["Feature"])
 
     direction = (
         "toward the medal class"
@@ -157,14 +186,45 @@ def create_shap_summary(explanation_df):
     return (
         f"**SHAP explanation:** {feature_name} had the strongest contribution, "
         f"pushing the model output {direction}. "
-        "Positive values push the output toward the medal class; negative "
-        "values push it away. These contributions explain the model output "
-        "and do not establish causation."
+        "Positive values push the output toward the medal class, while "
+        "negative values push it away. These contributions do not establish "
+        "causation."
     )
 
 
+def _placeholder_figure(title, hint, height=300):
+    """Create an empty chart."""
+
+    fig = go.Figure()
+
+    fig.add_annotation(
+        text=f"✨ {hint}",
+        showarrow=False,
+        font=dict(size=15, color=INK)
+    )
+
+    fig.update_xaxes(visible=False)
+    fig.update_yaxes(visible=False)
+
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        height=height,
+        font=dict(color=INK),
+        title=dict(
+            text=title,
+            x=0.02,
+            font=dict(size=18, family="Georgia, serif")
+        ),
+        margin=dict(l=20, r=20, t=55, b=20)
+    )
+
+    return fig
+
+
 def create_shap_fallback():
-    """Return the existing global feature-importance chart as a fallback."""
+    """Use global Feature Importance if individual SHAP fails."""
 
     try:
         return create_feature_importance_chart()
@@ -254,42 +314,7 @@ def result_card_html(
 
 
 # ============================================================
-# 6. PLACEHOLDER CHART
-# ============================================================
-
-def _placeholder_figure(title, hint, height=300):
-    """Create an empty chart."""
-
-    fig = go.Figure()
-
-    fig.add_annotation(
-        text=f"✨ {hint}",
-        showarrow=False,
-        font=dict(size=15, color=INK)
-    )
-
-    fig.update_xaxes(visible=False)
-    fig.update_yaxes(visible=False)
-
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        height=height,
-        font=dict(color=INK),
-        title=dict(
-            text=title,
-            x=0.02,
-            font=dict(size=18, family="Georgia, serif")
-        ),
-        margin=dict(l=20, r=20, t=55, b=20)
-    )
-
-    return fig
-
-
-# ============================================================
-# 7. WEIGHTS & BIASES LOGGING
+# 6. WEIGHTS & BIASES PREDICTION LOGGING
 # ============================================================
 
 def log_prediction(
@@ -342,6 +367,75 @@ def log_prediction(
 
 
 # ============================================================
+# 7. USER FEEDBACK LOGGING
+# ============================================================
+
+def log_feedback(feedback, prediction_data):
+    """Log user feedback and its associated prediction to W&B."""
+
+    if not prediction_data:
+        return False
+
+    if not os.getenv("WANDB_API_KEY"):
+        print("W&B feedback skipped: WANDB_API_KEY is not configured.")
+        return False
+
+    run = None
+
+    try:
+        run = wandb.init(
+            entity=WANDB_ENTITY,
+            project=WANDB_PROJECT,
+            job_type="user_feedback",
+            reinit=True
+        )
+
+        run.log({
+            "feedback/rating": feedback,
+            "feedback/helpful": 1 if feedback == "positive" else 0,
+            "input/age": prediction_data["age"],
+            "input/gender": prediction_data["gender"],
+            "input/height": prediction_data["height"],
+            "input/discipline": prediction_data["discipline"],
+            "input/country_code": prediction_data["country_code"],
+            "prediction/medal": prediction_data["prediction"],
+            "prediction/probability": prediction_data["probability"],
+            "prediction/threshold": prediction_data["threshold"]
+        })
+
+        print(f"User feedback successfully logged: {feedback}")
+        return True
+
+    except Exception as error:
+        print(f"W&B feedback error: {error}")
+        return False
+
+    finally:
+        if run is not None:
+            run.finish()
+
+
+def _submit_feedback(feedback, prediction_data):
+    """Handle a user's thumbs-up or thumbs-down feedback."""
+
+    if not prediction_data:
+        return "⚠️ Please make a prediction before giving feedback."
+
+    logged = log_feedback(feedback, prediction_data)
+
+    if logged and feedback == "positive":
+        return "👍 Thank you! Your positive feedback was recorded."
+
+    if logged:
+        return "👎 Thank you! Your feedback was recorded."
+
+    return (
+        "Feedback could not be recorded. "
+        "Please check the W&B configuration."
+    )
+
+
+# ============================================================
 # 8. PREDICTION FUNCTION
 # ============================================================
 
@@ -357,7 +451,11 @@ def _predict_from_form(age, gender, height, discipline, country_code):
             country_code=country_code
         )
 
-        verdict = "Medal likely" if prediction == 1 else "Medal not likely"
+        verdict = (
+            "Medal likely"
+            if prediction == 1
+            else "Medal not likely"
+        )
 
         result = result_card_html(
             verdict=verdict,
@@ -365,7 +463,7 @@ def _predict_from_form(age, gender, height, discipline, country_code):
             threshold=threshold
         )
 
-        # Log the prediction to W&B (independent of SHAP explanation).
+        # Log the prediction to W&B.
         logged = log_prediction(
             age=age,
             gender=gender,
@@ -390,7 +488,7 @@ def _predict_from_form(age, gender, height, discipline, country_code):
         else:
             explanation += "**W&B:** Prediction was not logged.\n\n"
 
-        # Generate an explanation for this individual athlete.
+        # Calculate the individual SHAP explanation.
         try:
             shap_df, _base_value = explain_medal(
                 age=age,
@@ -404,17 +502,28 @@ def _predict_from_form(age, gender, height, discipline, country_code):
             explanation += create_shap_summary(shap_df)
 
         except Exception as shap_error:
-            # Keep the prediction available even if SHAP fails.
             print(f"SHAP explanation error: {shap_error}")
 
             shap_figure = create_shap_fallback()
 
             explanation += (
                 "**SHAP:** Individual explanation is currently unavailable. "
-                "The chart below uses global Feature Importance as a fallback."
+                "The chart uses global Feature Importance as a fallback."
             )
 
-        return result, explanation, shap_figure
+        # Save the latest prediction for the feedback buttons.
+        prediction_data = {
+            "age": age,
+            "gender": gender,
+            "height": height,
+            "discipline": discipline,
+            "country_code": country_code,
+            "prediction": prediction,
+            "probability": probability,
+            "threshold": threshold
+        }
+
+        return result, explanation, shap_figure, prediction_data
 
     except Exception as error:
         return (
@@ -424,7 +533,8 @@ def _predict_from_form(age, gender, height, discipline, country_code):
                 "Individual SHAP Explanation",
                 "Complete a valid prediction to see its explanation.",
                 height=350
-            )
+            ),
+            None
         )
 
 
@@ -538,6 +648,30 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
                 )
 
     # --------------------------------------------------------
+    # USER FEEDBACK
+    # --------------------------------------------------------
+
+    gr.Markdown("### Was this prediction helpful?")
+
+    feedback_state = gr.State(value=None)
+
+    with gr.Row():
+
+        thumbs_up_btn = gr.Button(
+            "👍 Helpful",
+            variant="secondary"
+        )
+
+        thumbs_down_btn = gr.Button(
+            "👎 Not helpful",
+            variant="secondary"
+        )
+
+    feedback_status = gr.Markdown(
+        "Make a prediction first, then share your feedback."
+    )
+
+    # --------------------------------------------------------
     # INDIVIDUAL SHAP EXPLANATION
     # --------------------------------------------------------
 
@@ -558,7 +692,7 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
     )
 
     # --------------------------------------------------------
-    # GLOBAL FEATURE IMPORTANCE (ALSO USED AS FALLBACK)
+    # GLOBAL FEATURE IMPORTANCE
     # --------------------------------------------------------
 
     gr.Markdown("### 📊 Feature Importance")
@@ -611,8 +745,25 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         outputs=[
             result,
             explanation,
-            shap_chart
+            shap_chart,
+            feedback_state
         ]
+    )
+
+    # --------------------------------------------------------
+    # CONNECT FEEDBACK BUTTONS
+    # --------------------------------------------------------
+
+    thumbs_up_btn.click(
+        fn=lambda data: _submit_feedback("positive", data),
+        inputs=[feedback_state],
+        outputs=[feedback_status]
+    )
+
+    thumbs_down_btn.click(
+        fn=lambda data: _submit_feedback("negative", data),
+        inputs=[feedback_state],
+        outputs=[feedback_status]
     )
 
     # Keep the same interface contract as the other tabs.
