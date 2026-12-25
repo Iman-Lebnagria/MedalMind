@@ -1,4 +1,3 @@
-
 """Tab 5 - AI Predictor: athlete form, XGBoost prediction and W&B logging."""
 
 from html import escape
@@ -12,6 +11,7 @@ import joblib
 import wandb
 
 from src.ml.predict import predict_medal
+from src.ml.explain import explain_medal
 
 
 # ============================================================
@@ -29,7 +29,7 @@ WANDB_PROJECT = "paris2024-olympics"
 # ============================================================
 
 def load_feature_importance():
-    """Load feature importance from the saved model."""
+    """Load global feature importance from the saved model."""
 
     root = Path(__file__).resolve().parents[2]
     model_path = root / "models" / "model.joblib"
@@ -51,7 +51,7 @@ def load_feature_importance():
 
 
 def create_feature_importance_chart():
-    """Create a horizontal feature importance chart."""
+    """Create the global horizontal feature-importance chart."""
 
     importance_df = load_feature_importance()
 
@@ -84,7 +84,103 @@ def create_feature_importance_chart():
 
 
 # ============================================================
-# 3. RESULT CARD STYLE
+# 3. INDIVIDUAL SHAP EXPLANATION
+# ============================================================
+
+def create_shap_chart(explanation_df):
+    """Create a horizontal chart for one prediction's grouped SHAP values."""
+
+    chart_df = explanation_df.sort_values(
+        by="SHAP value",
+        ascending=True
+    ).copy()
+
+    bar_colors = [
+        "#E07A7A" if value < 0 else "#62B58A"
+        for value in chart_df["SHAP value"]
+    ]
+
+    fig = go.Figure(
+        go.Bar(
+            x=chart_df["SHAP value"],
+            y=chart_df["Feature"],
+            orientation="h",
+            marker_color=bar_colors,
+            text=chart_df["SHAP value"].apply(
+                lambda value: f"{value:+.3f}"
+            ),
+            textposition="outside",
+            hovertemplate=(
+                "<b>%{y}</b><br>SHAP value: %{x:+.4f}<extra></extra>"
+            )
+        )
+    )
+
+    fig.add_vline(
+        x=0,
+        line_width=1,
+        line_color="white",
+        opacity=0.7
+    )
+
+    fig.update_layout(
+        title="How Each Feature Influenced This Prediction",
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=INK),
+        xaxis_title="SHAP value (model output scale)",
+        yaxis_title="Feature",
+        height=350,
+        margin=dict(l=30, r=55, t=55, b=45),
+        showlegend=False
+    )
+
+    return fig
+
+
+def create_shap_summary(explanation_df):
+    """Create a short, plain-language summary of the strongest SHAP effects."""
+
+    if explanation_df.empty:
+        return "SHAP could not identify feature contributions for this prediction."
+
+    strongest = explanation_df.iloc[0]
+    feature_name = str(strongest["Feature"])
+
+    direction = (
+        "toward the medal class"
+        if float(strongest["SHAP value"]) >= 0
+        else "away from the medal class"
+    )
+
+    return (
+        f"**SHAP explanation:** {feature_name} had the strongest contribution, "
+        f"pushing the model output {direction}. "
+        "Positive values push the output toward the medal class; negative "
+        "values push it away. These contributions explain the model output "
+        "and do not establish causation."
+    )
+
+
+def create_shap_fallback():
+    """Return the existing global feature-importance chart as a fallback."""
+
+    try:
+        return create_feature_importance_chart()
+
+    except Exception as error:
+        print(f"Feature-importance fallback error: {error}")
+
+        return _placeholder_figure(
+            "SHAP explanation unavailable",
+            "The explanation chart could not be loaded.",
+            height=350
+        )
+
+
+# ============================================================
+# 4. RESULT CARD STYLE
 # ============================================================
 
 CSS = """<style>
@@ -105,7 +201,7 @@ CSS = """<style>
 
 
 # ============================================================
-# 4. PREDICTION RESULT
+# 5. PREDICTION RESULT
 # ============================================================
 
 def result_card_html(
@@ -158,7 +254,7 @@ def result_card_html(
 
 
 # ============================================================
-# 5. PLACEHOLDER CHART
+# 6. PLACEHOLDER CHART
 # ============================================================
 
 def _placeholder_figure(title, hint, height=300):
@@ -193,7 +289,7 @@ def _placeholder_figure(title, hint, height=300):
 
 
 # ============================================================
-# 6. WEIGHTS & BIASES LOGGING
+# 7. WEIGHTS & BIASES LOGGING
 # ============================================================
 
 def log_prediction(
@@ -246,11 +342,11 @@ def log_prediction(
 
 
 # ============================================================
-# 7. PREDICTION FUNCTION
+# 8. PREDICTION FUNCTION
 # ============================================================
 
 def _predict_from_form(age, gender, height, discipline, country_code):
-    """Connect the form to the trained model and W&B."""
+    """Predict, log to W&B, and generate an individual SHAP explanation."""
 
     try:
         prediction, probability, threshold = predict_medal(
@@ -261,10 +357,7 @@ def _predict_from_form(age, gender, height, discipline, country_code):
             country_code=country_code
         )
 
-        if prediction == 1:
-            verdict = "Medal likely"
-        else:
-            verdict = "Medal not likely"
+        verdict = "Medal likely" if prediction == 1 else "Medal not likely"
 
         result = result_card_html(
             verdict=verdict,
@@ -272,7 +365,7 @@ def _predict_from_form(age, gender, height, discipline, country_code):
             threshold=threshold
         )
 
-        # Log the prediction to W&B
+        # Log the prediction to W&B (independent of SHAP explanation).
         logged = log_prediction(
             age=age,
             gender=gender,
@@ -293,21 +386,50 @@ def _predict_from_form(age, gender, height, discipline, country_code):
         )
 
         if logged:
-            explanation += " **W&B:** Prediction successfully logged."
+            explanation += "**W&B:** Prediction successfully logged.\n\n"
         else:
-            explanation += " **W&B:** Prediction was not logged."
+            explanation += "**W&B:** Prediction was not logged.\n\n"
 
-        return result, explanation
+        # Generate an explanation for this individual athlete.
+        try:
+            shap_df, _base_value = explain_medal(
+                age=age,
+                height=height,
+                gender=gender,
+                discipline=discipline,
+                country_code=country_code
+            )
+
+            shap_figure = create_shap_chart(shap_df)
+            explanation += create_shap_summary(shap_df)
+
+        except Exception as shap_error:
+            # Keep the prediction available even if SHAP fails.
+            print(f"SHAP explanation error: {shap_error}")
+
+            shap_figure = create_shap_fallback()
+
+            explanation += (
+                "**SHAP:** Individual explanation is currently unavailable. "
+                "The chart below uses global Feature Importance as a fallback."
+            )
+
+        return result, explanation, shap_figure
 
     except Exception as error:
         return (
             result_card_html(error=str(error)),
-            "Prediction could not be completed. Please check your inputs."
+            "Prediction could not be completed. Please check your inputs.",
+            _placeholder_figure(
+                "Individual SHAP Explanation",
+                "Complete a valid prediction to see its explanation.",
+                height=350
+            )
         )
 
 
 # ============================================================
-# 8. BUILD AI PREDICTOR TAB
+# 9. BUILD AI PREDICTOR TAB
 # ============================================================
 
 def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
@@ -416,7 +538,27 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
                 )
 
     # --------------------------------------------------------
-    # FEATURE IMPORTANCE CHART
+    # INDIVIDUAL SHAP EXPLANATION
+    # --------------------------------------------------------
+
+    gr.Markdown("### 🔍 Individual SHAP Explanation")
+
+    shap_chart = gr.Plot(
+        value=_placeholder_figure(
+            "How Each Feature Influenced This Prediction",
+            "Complete a prediction to see the individual SHAP contributions.",
+            height=350
+        )
+    )
+
+    gr.Markdown(
+        "Positive SHAP values push the model output toward the medal class; "
+        "negative values push it away. SHAP values describe model output "
+        "contributions, not causal effects or percentage-point changes."
+    )
+
+    # --------------------------------------------------------
+    # GLOBAL FEATURE IMPORTANCE (ALSO USED AS FALLBACK)
     # --------------------------------------------------------
 
     gr.Markdown("### 📊 Feature Importance")
@@ -468,7 +610,8 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         ],
         outputs=[
             result,
-            explanation
+            explanation,
+            shap_chart
         ]
     )
 
