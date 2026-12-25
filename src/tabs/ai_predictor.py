@@ -1,22 +1,31 @@
 
-"""Tab 5 - AI Predictor: athlete form and XGBoost prediction."""
+"""Tab 5 - AI Predictor: athlete form, XGBoost prediction and W&B logging."""
 
 from html import escape
 from pathlib import Path
+import os
 
 import gradio as gr
 import pandas as pd
 import plotly.graph_objects as go
 import joblib
+import wandb
 
 from src.ml.predict import predict_medal
 
 
+# ============================================================
+# 1. CONFIGURATION
+# ============================================================
+
 NAVY, INK = "#0A0A0C", "#F3EEDF"
+
+WANDB_ENTITY = "fz-sekehal-cole-sup-rieure-en-informatique-sidi-bel-abbes"
+WANDB_PROJECT = "paris2024-olympics"
 
 
 # ============================================================
-# 1. FEATURE IMPORTANCE
+# 2. FEATURE IMPORTANCE
 # ============================================================
 
 def load_feature_importance():
@@ -75,7 +84,7 @@ def create_feature_importance_chart():
 
 
 # ============================================================
-# 2. RESULT CARD STYLE
+# 3. RESULT CARD STYLE
 # ============================================================
 
 CSS = """<style>
@@ -96,7 +105,7 @@ CSS = """<style>
 
 
 # ============================================================
-# 3. PREDICTION RESULT
+# 4. PREDICTION RESULT
 # ============================================================
 
 def result_card_html(
@@ -149,7 +158,7 @@ def result_card_html(
 
 
 # ============================================================
-# 4. PLACEHOLDER CHART
+# 5. PLACEHOLDER CHART
 # ============================================================
 
 def _placeholder_figure(title, hint, height=300):
@@ -184,11 +193,64 @@ def _placeholder_figure(title, hint, height=300):
 
 
 # ============================================================
-# 5. PREDICTION FUNCTION
+# 6. WEIGHTS & BIASES LOGGING
+# ============================================================
+
+def log_prediction(
+    age,
+    gender,
+    height,
+    discipline,
+    country_code,
+    prediction,
+    probability,
+    threshold
+):
+    """Log one prediction to the W&B project."""
+
+    if not os.getenv("WANDB_API_KEY"):
+        print("W&B logging skipped: WANDB_API_KEY is not configured.")
+        return False
+
+    run = None
+
+    try:
+        run = wandb.init(
+            entity=WANDB_ENTITY,
+            project=WANDB_PROJECT,
+            job_type="prediction",
+            reinit=True
+        )
+
+        run.log({
+            "input/age": age,
+            "input/gender": gender,
+            "input/height": height,
+            "input/discipline": discipline,
+            "input/country_code": country_code,
+            "prediction/medal": prediction,
+            "prediction/probability": probability,
+            "prediction/threshold": threshold
+        })
+
+        print("Prediction successfully logged to W&B.")
+        return True
+
+    except Exception as error:
+        print(f"W&B logging error: {error}")
+        return False
+
+    finally:
+        if run is not None:
+            run.finish()
+
+
+# ============================================================
+# 7. PREDICTION FUNCTION
 # ============================================================
 
 def _predict_from_form(age, gender, height, discipline, country_code):
-    """Connect the form to the existing trained model."""
+    """Connect the form to the trained model and W&B."""
 
     try:
         prediction, probability, threshold = predict_medal(
@@ -210,13 +272,30 @@ def _predict_from_form(age, gender, height, discipline, country_code):
             threshold=threshold
         )
 
+        # Log the prediction to W&B
+        logged = log_prediction(
+            age=age,
+            gender=gender,
+            height=height,
+            discipline=discipline,
+            country_code=country_code,
+            prediction=prediction,
+            probability=probability,
+            threshold=threshold
+        )
+
         explanation = (
             f"**Prediction:** {verdict}\n\n"
             f"**Probability:** {probability:.2%}\n\n"
             f"**Decision threshold:** {threshold:.2%}\n\n"
             "The model compares the estimated probability with "
-            "the threshold selected during validation."
+            "the threshold selected during validation.\n\n"
         )
+
+        if logged:
+            explanation += " **W&B:** Prediction successfully logged."
+        else:
+            explanation += " **W&B:** Prediction was not logged."
 
         return result, explanation
 
@@ -228,7 +307,7 @@ def _predict_from_form(age, gender, height, discipline, country_code):
 
 
 # ============================================================
-# 6. BUILD AI PREDICTOR TAB
+# 8. BUILD AI PREDICTOR TAB
 # ============================================================
 
 def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
@@ -338,7 +417,6 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
 
     # --------------------------------------------------------
     # FEATURE IMPORTANCE CHART
-    # IMPORTANT: OUTSIDE THE ROW
     # --------------------------------------------------------
 
     gr.Markdown("### 📊 Feature Importance")
@@ -346,7 +424,8 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
     feature_importance_chart = gr.Plot(
         value=create_feature_importance_chart()
     )
-       # --------------------------------------------------------
+
+    # --------------------------------------------------------
     # FEATURE EXPLANATION
     # --------------------------------------------------------
 
@@ -373,6 +452,7 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         or guarantee an athlete's performance.
         """
     )
+
     # --------------------------------------------------------
     # CONNECT PREDICTION BUTTON
     # --------------------------------------------------------
