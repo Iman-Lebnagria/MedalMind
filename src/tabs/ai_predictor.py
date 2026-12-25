@@ -16,7 +16,7 @@ NAVY, INK = "#0A0A0C", "#F3EEDF"
 
 
 # ============================================================
-# FEATURE IMPORTANCE
+# 1. FEATURE IMPORTANCE
 # ============================================================
 
 def load_feature_importance():
@@ -51,7 +51,11 @@ def create_feature_importance_chart():
             x=importance_df["Importance"],
             y=importance_df["Feature"],
             orientation="h",
-            marker_color="#579BDE"
+            marker_color="#579BDE",
+            text=importance_df["Importance"].apply(
+                lambda value: f"{value:.3f}"
+            ),
+            textposition="outside"
         )
     )
 
@@ -64,14 +68,14 @@ def create_feature_importance_chart():
         xaxis_title="Importance",
         yaxis_title="Feature",
         height=350,
-        margin=dict(l=30, r=20, t=55, b=40)
+        margin=dict(l=30, r=50, t=55, b=40)
     )
 
     return fig
 
 
 # ============================================================
-# RESULT CARD STYLE
+# 2. RESULT CARD STYLE
 # ============================================================
 
 CSS = """<style>
@@ -92,7 +96,7 @@ CSS = """<style>
 
 
 # ============================================================
-# PREDICTION RESULT
+# 3. PREDICTION RESULT
 # ============================================================
 
 def result_card_html(
@@ -101,7 +105,7 @@ def result_card_html(
     threshold=None,
     error=None
 ):
-    """Display the real prediction and its decision threshold."""
+    """Display the prediction and its decision threshold."""
 
     if error:
         return (
@@ -145,11 +149,11 @@ def result_card_html(
 
 
 # ============================================================
-# PLACEHOLDER CHART
+# 4. PLACEHOLDER CHART
 # ============================================================
 
 def _placeholder_figure(title, hint, height=300):
-    """Create the initial empty chart."""
+    """Create an empty chart."""
 
     fig = go.Figure()
 
@@ -180,7 +184,7 @@ def _placeholder_figure(title, hint, height=300):
 
 
 # ============================================================
-# PREDICTION FUNCTION
+# 5. PREDICTION FUNCTION
 # ============================================================
 
 def _predict_from_form(age, gender, height, discipline, country_code):
@@ -224,11 +228,11 @@ def _predict_from_form(age, gender, height, discipline, country_code):
 
 
 # ============================================================
-# BUILD AI PREDICTOR TAB
+# 6. BUILD AI PREDICTOR TAB
 # ============================================================
 
 def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
-    """Build the AI Predictor tab and connect its form."""
+    """Build the AI Predictor tab."""
 
     sports = sorted(
         athletes["discipline"].dropna().astype(str).unique().tolist()
@@ -249,6 +253,10 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         if "height" in athletes and athletes["height"].notna().any()
         else 178
     )
+
+    # --------------------------------------------------------
+    # FORM AND PREDICTION RESULT
+    # --------------------------------------------------------
 
     with gr.Row():
 
@@ -328,14 +336,21 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
                     """
                 )
 
-    # Feature importance chart
+    # --------------------------------------------------------
+    # FEATURE IMPORTANCE CHART
+    # IMPORTANT: OUTSIDE THE ROW
+    # --------------------------------------------------------
+
     gr.Markdown("### 📊 Feature Importance")
 
     feature_importance_chart = gr.Plot(
         value=create_feature_importance_chart()
     )
 
-    # Connect the button to the prediction function.
+    # --------------------------------------------------------
+    # CONNECT PREDICTION BUTTON
+    # --------------------------------------------------------
+
     predict_btn.click(
         fn=_predict_from_form,
         inputs=[
