@@ -1,78 +1,273 @@
-"""Tab 3 - Athletes: search + profile card, gender split, age violin.  DESIGN ONLY (no logic yet).
 
-Same contract as the other tabs: build_tab(athletes, medals) -> (update_fn, outputs).
-This version returns no outputs, so app.py skips the wiring. When you add logic:
-  1. put the real values into profile_card_html({...}) and the plots,
-  2. create gr.HTML / gr.Plot components, return them in `outputs`, and fill them in update_fn.
-"""
+"""Tab 3 - Athletes: search, profile and statistics."""
+
 from html import escape
 
 import gradio as gr
 import pandas as pd
-import plotly.graph_objects as go
+import plotly.express as px
 
-NAVY, INK = "#0A0A0C", "#F3EEDF"
+
+INK = "#F3EEDF"
 
 CARD_CSS = """<style>
 .mm-prof{border-radius:16px;padding:20px;
  background:linear-gradient(160deg,rgba(40,90,120,.25),rgba(15,40,70,.22));
- backdrop-filter:blur(18px) saturate(1.35);-webkit-backdrop-filter:blur(18px) saturate(1.35);
- border:1px solid rgba(140,200,230,.30);
- box-shadow:0 8px 28px rgba(0,0,0,.22),inset 0 1px 0 rgba(180,220,255,.18)}
+ backdrop-filter:blur(18px);border:1px solid rgba(140,200,230,.30);
+ box-shadow:0 8px 28px rgba(0,0,0,.22)}
 .mm-prof,.mm-prof *{color:#F3EEDF !important}
 .mm-prof .muted{color:#B8B0A0 !important}
 .mm-prof .top{display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-.mm-prof .ava{width:96px;height:96px;border-radius:50%;padding:4px;flex:none;
- background:conic-gradient(#C9A227,#A8AFB8,#B0702F,#C9A227)}
-.mm-prof .ava div{width:100%;height:100%;border-radius:50%;background:rgba(15,30,50,.6);display:grid;place-items:center;font-size:40px}
+.mm-prof .ava{width:80px;height:80px;border-radius:50%;
+ background:conic-gradient(#C9A227,#A8AFB8,#B0702F,#C9A227);
+ display:grid;place-items:center;font-size:35px}
 .mm-prof h3{font:700 26px Georgia,serif;margin:0}
-.mm-prof .tag{display:inline-block;padding:3px 10px;border-radius:12px;background:rgba(242,184,75,.25);font-size:12px;font-weight:600;margin:6px 6px 0 0}
+.mm-prof .tag{display:inline-block;padding:3px 10px;border-radius:12px;
+ background:rgba(242,184,75,.25);font-size:12px;margin:6px 6px 0 0}
 .mm-prof .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;margin-top:16px}
 .mm-prof .tile{background:rgba(180,220,255,.08);border-radius:10px;padding:10px 12px}
 .mm-prof .tile b{display:block;font-size:18px}
-.mm-prof .tile span{font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+.mm-prof .tile span{font-size:11px;text-transform:uppercase}
 </style>"""
-PLACEHOLDER = {"name": "Athlete name", "noc": "NOC", "sport": "Sport", "age": "—", "height": "— cm",
-               "weight": "— kg", "coach": "—", "disciplines": "—", "gold": "–", "silver": "–", "bronze": "–"}
 
 
-def profile_card_html(p: dict | None = None) -> str:
-    """Athlete profile card. Pass a dict with the keys of PLACEHOLDER; missing keys show a placeholder."""
-    v = {k: escape(str(({**PLACEHOLDER, **(p or {})})[k])) for k in PLACEHOLDER}
-    tile = lambda label, value: f'<div class="tile"><span class="muted">{label}</span><b>{value}</b></div>'
-    return (f'{CARD_CSS}<div class="mm-prof"><div class="top"><div class="ava"><div>🏃</div></div>'
-            f'<div><h3>{v["name"]}</h3><span class="tag">{v["noc"]}</span><span class="tag">{v["sport"]}</span></div></div>'
-            f'<div class="grid">{tile("Age", v["age"])}{tile("Height", v["height"])}{tile("Weight", v["weight"])}'
-            f'{tile("Coach", v["coach"])}{tile("Disciplines", v["disciplines"])}</div>'
-            f'<div class="grid">{tile("🥇 Gold", v["gold"])}{tile("🥈 Silver", v["silver"])}{tile("🥉 Bronze", v["bronze"])}</div>'
-            f'<div class="muted" style="font-size:12px;margin-top:12px;">The profile photo appears when the data has an image link.</div></div>')
+def profile_card_html(p=None):
+    if p is None:
+        return CARD_CSS + """
+        <div class="mm-prof">
+            <h3>Select an athlete</h3>
+            <p class="muted">Search and select an athlete to see their profile.</p>
+        </div>
+        """
+
+    def value(key, suffix=""):
+        v = p.get(key)
+        if pd.isna(v):
+            return "—"
+        return escape(str(v)) + suffix
+
+    def tile(label, val):
+        return f'<div class="tile"><span>{label}</span><b>{val}</b></div>'
+
+    return (
+        CARD_CSS
+        + '<div class="mm-prof"><div class="top">'
+        + '<div class="ava">🏃</div><div>'
+        + f'<h3>{value("name")}</h3>'
+        + f'<span class="tag">{value("country")}</span>'
+        + f'<span class="tag">{value("discipline")}</span>'
+        + '</div></div><div class="grid">'
+        + tile("Age", value("age"))
+        + tile("Height", value("height", " cm"))
+        + tile("Weight", value("weight", " kg"))
+        + tile("Gender", value("gender"))
+        + tile("Coach", value("coach"))
+        + tile("Disciplines", value("n_disciplines"))
+        + '</div><div class="grid">'
+        + tile("🥇 Gold", value("gold"))
+        + tile("🥈 Silver", value("silver"))
+        + tile("🥉 Bronze", value("bronze"))
+        + tile("Total medals", value("n_medals"))
+        + '</div></div>'
+    )
 
 
-def _placeholder_figure(title: str, hint: str, height: int = 380) -> go.Figure:
-    fig = go.Figure()
-    fig.add_annotation(text=f"✨ {hint}", showarrow=False, font=dict(size=16, color=INK))
-    fig.update_xaxes(visible=False)
-    fig.update_yaxes(visible=False)
-    fig.update_layout(template="plotly_dark", paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", height=height,
-                      font=dict(family="Inter, Segoe UI, sans-serif", color=INK),
-                      title=dict(text=title, x=0.02, font=dict(size=20, family="Georgia, serif")),
-                      margin=dict(l=20, r=20, t=60, b=20))
+def _empty_figure(title, message):
+    fig = px.scatter(title=title)
+    fig.add_annotation(
+        text=message,
+        showarrow=False,
+        font=dict(size=15, color=INK)
+    )
+    fig.update_layout(
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=INK),
+        height=380
+    )
     return fig
 
 
 def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
-    """Call inside `with gr.Tab(...)`. Design only: returns no outputs to wire."""
+
+    # Keep real competitors only
+    data = athletes.copy()
+    if "is_competitor" in data.columns:
+        data = data[data["is_competitor"] == True]
+
+    data = data.reset_index(drop=True)
+
+    # Use athlete code as unique selection value
+    data["code"] = data["code"].astype(str)
+
+    def get_choices(df):
+        choices = []
+        for _, row in df.iterrows():
+            label = (
+                f'{row["name"]} — {row["country"]} '
+                f'({row["discipline"]})'
+            )
+            choices.append((label, row["code"]))
+        return choices
+
+    initial_choices = get_choices(data)
+
     with gr.Row():
         with gr.Column(scale=1):
-            gr.Dropdown(choices=[], label="🔎 Search an athlete", info="Type a name to see the profile card")
-            gr.HTML(profile_card_html())
+            athlete_search = gr.Dropdown(
+                choices=initial_choices,
+                label="🔎 Search an athlete",
+                value=None,
+                interactive=True,
+                filterable=True,
+                info="Search by athlete name, country or sport."
+            )
+
+            profile = gr.HTML(profile_card_html())
+
         with gr.Column(scale=1):
-            gr.Plot(_placeholder_figure("Gender distribution", "Donut chart of women and men appears here", 460),
-                    show_label=False)
-    gr.Plot(_placeholder_figure("Age distribution by sport", "Violin / box plots of athlete ages appear here"),
-            show_label=False)
+            gender_plot = gr.Plot(
+                _empty_figure(
+                    "Gender distribution",
+                    "Select filters to display gender statistics."
+                ),
+                show_label=False
+            )
 
+    age_plot = gr.Plot(
+        _empty_figure(
+            "Age distribution by sport",
+            "Age distribution will appear here."
+        ),
+        show_label=False
+    )
+
+    # Display the selected athlete
+    def show_profile(code):
+        if code is None:
+            return profile_card_html()
+
+        selected = data[data["code"] == str(code)]
+
+        if selected.empty:
+            return profile_card_html()
+
+        return profile_card_html(selected.iloc[0].to_dict())
+
+    athlete_search.change(
+        show_profile,
+        inputs=athlete_search,
+        outputs=profile
+    )
+
+    # Global filters: Country, Sport and Medal type
     def update(nocs, sports, medal_types):
-        return []
 
-    return update, []
+        filtered = data.copy()
+
+        if nocs:
+            filtered = filtered[
+                filtered["country_code"].isin(nocs)
+            ]
+
+        if sports:
+            filtered = filtered[
+                filtered["discipline"].isin(sports)
+            ]
+
+        # Keep athletes who have at least one selected medal type
+        medal_columns = {
+            "Gold": "gold",
+            "Silver": "silver",
+            "Bronze": "bronze"
+        }
+
+        if medal_types:
+            selected_columns = [
+                medal_columns[m]
+                for m in medal_types
+                if m in medal_columns
+            ]
+
+            if selected_columns:
+                filtered = filtered[
+                    filtered[selected_columns].fillna(0).sum(axis=1) > 0
+                ]
+        else:
+            filtered = filtered.iloc[0:0]
+
+        choices = get_choices(filtered)
+
+        # Gender distribution
+        gender_data = (
+            filtered["gender"]
+            .fillna("Unknown")
+            .value_counts()
+            .rename_axis("Gender")
+            .reset_index(name="Athletes")
+        )
+
+        if gender_data.empty:
+            gender_fig = _empty_figure(
+                "Gender distribution", "No data for these filters."
+            )
+        else:
+            gender_fig = px.pie(
+                gender_data,
+                names="Gender",
+                values="Athletes",
+                hole=0.55,
+                title="Gender distribution"
+            )
+            gender_fig.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="rgba(0,0,0,0)",
+                font=dict(color=INK)
+            )
+
+        # Age distribution by sport
+        age_data = filtered.dropna(
+            subset=["age", "discipline"]
+        )
+
+        if age_data.empty:
+            age_fig = _empty_figure(
+                "Age distribution by sport",
+                "No age data for these filters."
+            )
+        else:
+            age_fig = px.violin(
+                age_data,
+                x="discipline",
+                y="age",
+                color="gender",
+                box=True,
+                points=False,
+                title="Age distribution by sport"
+            )
+            age_fig.update_layout(
+                template="plotly_dark",
+                paper_bgcolor="rgba(0,0,0,0)",
+                plot_bgcolor="rgba(0,0,0,0)",
+                font=dict(color=INK),
+                height=380,
+                xaxis_title="Sport",
+                yaxis_title="Age"
+            )
+
+        return (
+            gr.update(choices=choices, value=None),
+            profile_card_html(),
+            gender_fig,
+            age_fig
+        )
+
+    outputs = [
+        athlete_search,
+        profile,
+        gender_plot,
+        age_plot
+    ]
+
+    return update, outputs
