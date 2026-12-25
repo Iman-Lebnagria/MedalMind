@@ -1,4 +1,3 @@
-
 """Tab 3 - Athletes: search, profile and statistics."""
 
 from html import escape
@@ -6,6 +5,9 @@ from html import escape
 import gradio as gr
 import pandas as pd
 import plotly.express as px
+
+from src.ml.clustering import athlete_figure, cluster_sports
+from src.ml.split import load_modelling_table
 
 
 INK = "#F3EEDF"
@@ -227,12 +229,16 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
 
         with gr.Column(scale=1):
 
-            gender_plot = gr.Plot(
-                _empty_figure(
-                    "Gender distribution",
-                    "Select filters to display gender statistics."
-                ),
+            sport_groups = cluster_sports(load_modelling_table())
+
+            cluster_plot = gr.Plot(
+                athlete_figure(sport_groups),
                 show_label=False
+            )
+            gr.Markdown(
+                "Sports grouped by average height and age. "
+                "Sports without enough height data are not shown. "
+                "Pick an athlete to see only their sport's group."
             )
 
     age_plot = gr.Plot(
@@ -243,22 +249,35 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         show_label=False
     )
 
+    gender_plot = gr.Plot(
+        _empty_figure(
+            "Gender distribution",
+            "Select filters to display gender statistics."
+        ),
+        show_label=False
+    )
+
     def show_profile(code):
 
         if code is None:
-            return profile_card_html()
+            return profile_card_html(), athlete_figure(sport_groups)
 
         selected = data[data["code"] == str(code)]
 
         if selected.empty:
-            return profile_card_html()
+            return profile_card_html(), athlete_figure(sport_groups)
 
-        return profile_card_html(selected.iloc[0].to_dict())
+        athlete = selected.iloc[0].to_dict()
+
+        return (
+            profile_card_html(athlete),
+            athlete_figure(sport_groups, athlete["discipline"])
+        )
 
     athlete_search.change(
         show_profile,
         inputs=athlete_search,
-        outputs=profile
+        outputs=[profile, cluster_plot]
     )
 
     def update(nocs, sports, medal_types):
