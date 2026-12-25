@@ -1,15 +1,78 @@
+
 """Tab 5 - AI Predictor: athlete form and XGBoost prediction."""
 
 from html import escape
+from pathlib import Path
 
 import gradio as gr
 import pandas as pd
 import plotly.graph_objects as go
+import joblib
 
 from src.ml.predict import predict_medal
 
 
 NAVY, INK = "#0A0A0C", "#F3EEDF"
+
+
+# ============================================================
+# FEATURE IMPORTANCE
+# ============================================================
+
+def load_feature_importance():
+    """Load feature importance from the saved model."""
+
+    root = Path(__file__).resolve().parents[2]
+    model_path = root / "models" / "model.joblib"
+
+    artifact = joblib.load(model_path)
+    importance = artifact["importance"]
+
+    importance_df = pd.DataFrame(
+        list(importance.items()),
+        columns=["Feature", "Importance"]
+    )
+
+    importance_df = importance_df.sort_values(
+        by="Importance",
+        ascending=True
+    )
+
+    return importance_df
+
+
+def create_feature_importance_chart():
+    """Create a horizontal feature importance chart."""
+
+    importance_df = load_feature_importance()
+
+    fig = go.Figure(
+        go.Bar(
+            x=importance_df["Importance"],
+            y=importance_df["Feature"],
+            orientation="h",
+            marker_color="#579BDE"
+        )
+    )
+
+    fig.update_layout(
+        title="Top Features Influencing the Prediction",
+        template="plotly_dark",
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(color=INK),
+        xaxis_title="Importance",
+        yaxis_title="Feature",
+        height=350,
+        margin=dict(l=30, r=20, t=55, b=40)
+    )
+
+    return fig
+
+
+# ============================================================
+# RESULT CARD STYLE
+# ============================================================
 
 CSS = """<style>
 .mm-res{border-radius:16px;padding:20px;
@@ -27,6 +90,10 @@ CSS = """<style>
 .mm-res .scale{display:flex;justify-content:space-between;font-size:12px}
 </style>"""
 
+
+# ============================================================
+# PREDICTION RESULT
+# ============================================================
 
 def result_card_html(
     verdict="Ready to predict",
@@ -77,6 +144,10 @@ def result_card_html(
     )
 
 
+# ============================================================
+# PLACEHOLDER CHART
+# ============================================================
+
 def _placeholder_figure(title, hint, height=300):
     """Create the initial empty chart."""
 
@@ -107,6 +178,10 @@ def _placeholder_figure(title, hint, height=300):
 
     return fig
 
+
+# ============================================================
+# PREDICTION FUNCTION
+# ============================================================
 
 def _predict_from_form(age, gender, height, discipline, country_code):
     """Connect the form to the existing trained model."""
@@ -147,6 +222,10 @@ def _predict_from_form(age, gender, height, discipline, country_code):
             "Prediction could not be completed. Please check your inputs."
         )
 
+
+# ============================================================
+# BUILD AI PREDICTOR TAB
+# ============================================================
 
 def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
     """Build the AI Predictor tab and connect its form."""
@@ -248,6 +327,13 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
                     of an athlete's actual performance.
                     """
                 )
+
+    # Feature importance chart
+    gr.Markdown("### 📊 Feature Importance")
+
+    feature_importance_chart = gr.Plot(
+        value=create_feature_importance_chart()
+    )
 
     # Connect the button to the prediction function.
     predict_btn.click(
