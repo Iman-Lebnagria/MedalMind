@@ -1,4 +1,3 @@
-
 """Tab 5 - AI Predictor: XGBoost prediction, SHAP explanations and W&B feedback."""
 
 from html import escape
@@ -14,6 +13,8 @@ import wandb
 
 from src.ml.predict import predict_medal
 from src.ml.explain import explain_medal
+from src.ml.split import load_modelling_table, split_data
+from src.ml.validation import build_limits, validate_inputs
 
 
 # ============================================================
@@ -74,7 +75,7 @@ def create_feature_importance_chart():
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(color=INK),
-        xaxis_title="Importance",
+        xaxis_title="Drop in PR-AUC when shuffled",
         yaxis_title="Feature",
         height=350,
         margin=dict(l=30, r=50, t=55, b=40)
@@ -299,16 +300,16 @@ def result_card_html(
         f'{CSS}<div class="mm-res">'
         f'<div class="kick muted">Model prediction</div>'
         f'<div class="verdict">{icon} {escape(verdict)}</div>'
-        f'<div class="muted">Probability of winning a medal: '
-        f'<b>{probability:.1%}</b></div>'
+        f'<div class="muted">Model score (not a real chance of winning): '
+        f'<b>{probability:.2f}</b></div>'
         f'<div class="track">'
         f'<div class="fill" style="width:{percentage:.1f}%"></div>'
         f'<div class="thr" style="left:{threshold_percentage:.1f}%"></div>'
         f'</div>'
         f'<div class="scale muted">'
-        f'<span>0%</span>'
-        f'<span>Threshold: {threshold:.1%}</span>'
-        f'<span>100%</span>'
+        f'<span>0</span>'
+        f'<span>Threshold: {threshold:.2f}</span>'
+        f'<span>1</span>'
         f'</div></div>'
     )
 
@@ -439,10 +440,16 @@ def _submit_feedback(feedback, prediction_data):
 # 8. PREDICTION FUNCTION
 # ============================================================
 
-def _predict_from_form(age, gender, height, discipline, country_code):
+def _predict_from_form(age, gender, height, discipline, country_code, limits):
     """Predict, log to W&B, and generate an individual SHAP explanation."""
 
     try:
+        # Check the form before it reaches the model.
+        check = validate_inputs(age, gender, discipline, country_code, height, limits)
+        if not check.ok:
+            raise ValueError(" ".join(check.errors))
+        age, height = check.values["age"], check.values["height"]   # height is NaN when ignored
+
         prediction, probability, threshold = predict_medal(
             age=age,
             height=height,
@@ -477,9 +484,9 @@ def _predict_from_form(age, gender, height, discipline, country_code):
 
         explanation = (
             f"**Prediction:** {verdict}\n\n"
-            f"**Probability:** {probability:.2%}\n\n"
-            f"**Decision threshold:** {threshold:.2%}\n\n"
-            "The model compares the estimated probability with "
+            f"**Model score:** {probability:.2f}\n\n"
+            f"**Decision threshold:** {threshold:.2f}\n\n"
+            "The model compares the model score with "
             "the threshold selected during validation.\n\n"
         )
 
@@ -523,6 +530,9 @@ def _predict_from_form(age, gender, height, discipline, country_code):
             "threshold": threshold
         }
 
+        if check.warnings:
+            explanation += "\n\n" + "\n\n".join(f"ℹ️ {w}" for w in check.warnings)
+
         return result, explanation, shap_figure, prediction_data
 
     except Exception as error:
@@ -564,6 +574,9 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         if "height" in athletes and athletes["height"].notna().any()
         else 178
     )
+
+    # Allowed values and ranges, taken from the training athletes only.
+    limits = build_limits(split_data(load_modelling_table())[0])
 
     # --------------------------------------------------------
     # FORM AND PREDICTION RESULT
@@ -639,7 +652,7 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
 
                     It uses an existing trained XGBoost classifier.
 
-                    The estimated probability is compared with
+                    The model score is compared with
                     the decision threshold selected during validation.
 
                     A prediction is an estimate, not a guarantee
@@ -734,7 +747,7 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
     # --------------------------------------------------------
 
     predict_btn.click(
-        fn=_predict_from_form,
+        fn=lambda *values: _predict_from_form(*values, limits),
         inputs=[
             age,
             gender,
