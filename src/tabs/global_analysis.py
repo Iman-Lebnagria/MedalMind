@@ -179,7 +179,7 @@ def grouped_bars(medals_f: pd.DataFrame, by: str, title: str, top: int | None = 
                  horizontal: bool = False) -> go.Figure:
     """Side-by-side Gold / Silver / Bronze bars per group, with value labels."""
     if medals_f.empty:
-        return _empty_figure()
+        return _empty_figure(height=560)
     counts = _counts(medals_f, by)
     counts = counts.loc[counts.sum(axis=1).sort_values(ascending=False).index]
     if top:
@@ -197,7 +197,7 @@ def grouped_bars(medals_f: pd.DataFrame, by: str, title: str, top: int | None = 
     fig.update_yaxes(gridcolor=GRID)
     if horizontal:
         fig.update_yaxes(autorange="reversed")
-    return _style(fig, title, 560 if horizontal else 420)
+    return _style(fig, title, 560)      # same height as the sunburst beside it
 
 
 def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
