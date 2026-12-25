@@ -10,7 +10,6 @@ import plotly.express as px
 
 INK = "#F3EEDF"
 
-# Gender colors
 GENDER_COLORS = {
     "Female": "#E879B9",
     "Male": "#579BDE",
@@ -31,45 +30,31 @@ CARD_CSS = """<style>
     box-shadow: 0 8px 28px rgba(0,0,0,.22);
     overflow: hidden;
 }
-
 .mm-prof, .mm-prof * {
     color: #F3EEDF !important;
     box-sizing: border-box;
 }
-
-.mm-prof .muted {
-    color: #B8B0A0 !important;
-}
-
 .mm-prof .top {
     display: flex;
     gap: 16px;
     align-items: center;
     flex-wrap: wrap;
 }
-
 .mm-prof .ava {
     width: 80px;
     height: 80px;
     border-radius: 50%;
-    background: conic-gradient(
-        #C9A227,
-        #A8AFB8,
-        #B0702F,
-        #C9A227
-    );
+    background: conic-gradient(#C9A227,#A8AFB8,#B0702F,#C9A227);
     display: grid;
     place-items: center;
     font-size: 35px;
     flex-shrink: 0;
 }
-
 .mm-prof h3 {
-    font: 700 26px Georgia, serif;
+    font: 700 26px Georgia,serif;
     margin: 0;
     overflow-wrap: anywhere;
 }
-
 .mm-prof .tag {
     display: inline-block;
     padding: 3px 10px;
@@ -78,17 +63,12 @@ CARD_CSS = """<style>
     font-size: 12px;
     margin: 6px 6px 0 0;
 }
-
 .mm-prof .grid {
     display: grid;
-    grid-template-columns: repeat(
-        auto-fit,
-        minmax(120px, 1fr)
-    );
+    grid-template-columns: repeat(auto-fit,minmax(120px,1fr));
     gap: 10px;
     margin-top: 16px;
 }
-
 .mm-prof .tile {
     background: rgba(180,220,255,.08);
     border-radius: 10px;
@@ -96,7 +76,6 @@ CARD_CSS = """<style>
     min-width: 0;
     overflow-wrap: anywhere;
 }
-
 .mm-prof .tile b {
     display: block;
     font-size: 18px;
@@ -104,7 +83,6 @@ CARD_CSS = """<style>
     overflow-wrap: anywhere;
     word-break: break-word;
 }
-
 .mm-prof .tile span {
     font-size: 11px;
     letter-spacing: .1em;
@@ -119,9 +97,7 @@ def profile_card_html(p=None):
         return CARD_CSS + """
         <div class="mm-prof">
             <h3>Select an athlete</h3>
-            <p class="muted">
-                Search and select an athlete to see their profile.
-            </p>
+            <p>Search and select an athlete to see their profile.</p>
         </div>
         """
 
@@ -209,15 +185,12 @@ def _empty_figure(title, message):
 
 def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
 
-    # Keep real competitors only
     data = athletes.copy()
 
     if "is_competitor" in data.columns:
         data = data[data["is_competitor"] == True]
 
     data = data.reset_index(drop=True)
-
-    # Unique athlete identifiers
     data["code"] = data["code"].astype(str)
 
     def get_choices(df):
@@ -270,7 +243,6 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         show_label=False
     )
 
-    # Display selected athlete profile
     def show_profile(code):
 
         if code is None:
@@ -281,9 +253,7 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         if selected.empty:
             return profile_card_html()
 
-        return profile_card_html(
-            selected.iloc[0].to_dict()
-        )
+        return profile_card_html(selected.iloc[0].to_dict())
 
     athlete_search.change(
         show_profile,
@@ -291,7 +261,6 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
         outputs=profile
     )
 
-    # Global filters
     def update(nocs, sports, medal_types):
 
         filtered = data.copy()
@@ -324,7 +293,6 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
             ]
 
             if selected_columns:
-
                 filtered = filtered[
                     filtered[selected_columns]
                     .fillna(0)
@@ -372,10 +340,10 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
                 font=dict(color=INK)
             )
 
-        # Age distribution by sport
+        # Age distribution by sport - horizontal violins
         age_data = filtered.dropna(
             subset=["age", "discipline"]
-        )
+        ).copy()
 
         if age_data.empty:
 
@@ -388,11 +356,13 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
 
             age_fig = px.violin(
                 age_data,
-                x="discipline",
-                y="age",
+                x="age",
+                y="discipline",
                 color="gender",
+                orientation="h",
                 box=True,
                 points=False,
+                violinmode="group",
                 title="Age distribution by sport",
                 color_discrete_map=GENDER_COLORS
             )
@@ -402,16 +372,15 @@ def build_tab(athletes: pd.DataFrame, medals: pd.DataFrame):
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
                 font=dict(color=INK),
-                height=380,
-                xaxis_title="Sport",
-                yaxis_title="Age"
+                height=max(650, len(age_data["discipline"].unique()) * 35),
+                xaxis_title="Age",
+                yaxis_title="Sport",
+                margin=dict(l=150, r=40, t=70, b=60),
+                legend_title_text="Gender"
             )
 
         return (
-            gr.update(
-                choices=choices,
-                value=None
-            ),
+            gr.update(choices=choices, value=None),
             profile_card_html(),
             gender_fig,
             age_fig
