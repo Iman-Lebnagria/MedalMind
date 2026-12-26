@@ -65,11 +65,11 @@
 
 | ROC-AUC | PR-AUC | F1 | Decision threshold |
 |:--:|:--:|:--:|:--:|
-| TBD | TBD | TBD | TBD |
+| 0.602 | 0.249 | 0.331 | 0.122 |
 
 </div>
 
-Predicting medals from basic athlete information is hard, so performance is modest.
+Scores are on the test set. Predicting medals from basic athlete information is hard, so performance is modest: a ROC-AUC of 0.5 would be random guessing.
 
 ## Clustering: Sports by Body Profile
 
