@@ -27,9 +27,13 @@
 
 ## Live Demo
 
+<div align="center">
+
 | Web App | Scan to Open |
 |:--|:--:|
 | **[Open MedalMind](https://medalmind.onrender.com/)** | <img src="assets/Qrcode.png" alt="QR code to open MedalMind" width="140"> |
+
+</div>
 
 > The app runs on Render's free plan. If it has been idle, the first load can take about a minute.
 
@@ -51,15 +55,19 @@
 - **Target:** whether an athlete won a medal.
 - **Features (5):** age, height, gender, sport and country. Medal-derived values are never used as features.
 - **Pre-processing:** median imputation and scaling for numbers, one-hot encoding for categories.
-- **Split:** stratified 70 / 15 / 15 with `seed=42`.
+- **Split:** about 70 / 15 / 15 (train / validation / test), stratified so each part has a similar medal share, with a fixed seed. Athletes with the same country, sport and gender stay in one part, so a team result cannot leak between them.
 - **Imbalance:** class weights.
 - **Metrics:** F1, ROC-AUC and PR-AUC, since accuracy is misleading when most athletes win no medal.
 
 ## Results
 
+<div align="center">
+
 | ROC-AUC | PR-AUC | F1 | Decision threshold |
 |:--:|:--:|:--:|:--:|
 | TBD | TBD | TBD | TBD |
+
+</div>
 
 Predicting medals from basic athlete information is hard, so performance is modest.
 
