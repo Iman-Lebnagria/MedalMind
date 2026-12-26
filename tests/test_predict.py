@@ -100,9 +100,9 @@ def test_age_must_be_in_valid_range(age):
         )
 
 
-@pytest.mark.parametrize("height", [99, 231])
+@pytest.mark.parametrize("height", [99, 251])
 def test_height_must_be_in_valid_range(height):
-    with pytest.raises(ValueError, match="Height must be between 100 and 230"):
+    with pytest.raises(ValueError, match="Height must be between 100 and 250"):
         predict_module.predict_medal(
             26, height, "Female", "3x3 Basketball", "AFG"
         )
