@@ -202,6 +202,11 @@ button[role="tab"][aria-selected="true"]{background:rgba(255,240,179,.15) !impor
 .gradio-container button.secondary:hover{background:rgba(52,108,170,1) !important}
 /* score bar on the AI tab */
 .gradio-container .mm-res .fill{background:linear-gradient(90deg,#FFE89A,#FFF6CC) !important}
+/* phones and narrow windows: side-by-side cards go under each other */
+@media (max-width:800px){
+ .gradio-container .row{flex-direction:column !important}
+ .gradio-container .row>*{width:100% !important;min-width:0 !important;flex:0 0 auto !important}
+}
 </style>
 """
 
@@ -251,5 +256,5 @@ with gr.Blocks(title="MedalMind - Paris 2024") as demo:
 if __name__ == "__main__":
     demo.launch(
         server_name="0.0.0.0",                          # accept visitors from outside
-        server_port=int(os.environ.get("PORT", 7860)),  # use Render's door number
+       server_port=int(os.environ.get("PORT", 7860)),  # use Render's door number
     )
