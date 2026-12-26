@@ -3,6 +3,7 @@ AI prediction module.
 Loads the existing trained XGBoost model and predicts medal likelihood.
 """
 
+import math
 from pathlib import Path
 
 import joblib
@@ -54,8 +55,9 @@ def predict_medal(age, height, gender, discipline, country_code):
     if height is not None:
         height = float(height)
 
-        if not 100 <= height <= 230:
-            raise ValueError("Height must be between 100 and 230 cm.")
+        # NaN means "no height": the preprocessor fills it in
+        if not math.isnan(height) and not 100 <= height <= 250:
+            raise ValueError("Height must be between 100 and 250 cm.")
 
     if gender not in ["Male", "Female"]:
         raise ValueError("Invalid gender.")
